@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Maskable version (Android): full square ground, the same drawing as icon.svg shrunk into the safe circle -->
+  <rect width="1024" height="1024" fill="#5f3dc4"/>
+  <g transform="translate(512 512) scale(0.74) translate(-512 -512)">
+    <path d="M312 232 H712 V792 L662 752 L612 792 L562 752 L512 792 L462 752 L412 792 L362 752 L312 792 Z" fill="#ffffff"/>
+    <g fill="none" stroke="#5f3dc4" stroke-width="40" stroke-linecap="round">
+      <path d="M388 340 H636"/>
+      <path d="M388 440 H636" stroke-opacity=".55"/>
+      <path d="M388 540 H520" stroke-opacity=".55"/>
+    </g>
+    <rect x="560" y="560" width="232" height="232" rx="48" fill="#ffd43b" stroke="#5f3dc4" stroke-width="28"/>
+    <path d="M618 680 L662 724 L738 634" fill="none" stroke="#4c2fa8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

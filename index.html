@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Network access: this page's own address (its files), the two public Solana RPC endpoints, and menu pictures (images only) from whatever https server the shop put them on. Nothing else: scripts, styles, fonts and data requests to other sites stay blocked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.mainnet-beta.solana.com https://api.devnet.solana.com; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5f3dc4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Memo Order">
+<meta name="referrer" content="no-referrer">
+<title>Memo Order</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="main">
+    <!-- First screen: who are you? The app then shows only that side's screens -->
+    <section id="roleView" class="view" data-screen="memo_order.role" hidden>
+      <h1 class="appName"><img src="icon.svg" alt="" width="28" height="28"> Memo Order <small>order and pay on Solana, no server</small></h1>
+      <p>How will you use this app?</p>
+      <button type="button" id="roleGuest" class="primary wide big">I am a guest<small>See a menu, order and pay</small></button>
+      <button type="button" id="roleShop" class="wide big">I run a shop<small>Make a menu and receive orders</small></button>
+      <p class="note">You can switch at any time. Guests usually do not need this screen: scanning a shop's QR code opens the menu directly.</p>
+    </section>
+
+    <p id="roleBar" class="roleBar" hidden><span id="roleNow"></span> <button type="button" id="roleSwitch" class="small">Switch</button></p>
+
+    <!-- Guest: pick items from the shop's menu and pay -->
+    <section id="orderView" class="view" data-screen="memo_order.order" hidden>
+      <div id="guestEmpty">
+        <p><b>No menu on this device yet.</b></p>
+        <p class="note">Scan the shop's QR code with your phone camera. It opens this page with the menu loaded.</p>
+      </div>
+      <div id="guestBox" hidden>
+        <div class="shopHead">
+          <h2 id="guestShop"></h2>
+          <span id="guestBadge" class="badge"></span>
+        </div>
+        <label>Deliver to (your table or seat in the shop; for delivery or online orders, the name and address the shop needs)
+          <textarea id="guestDest" rows="2" maxlength="300" autocomplete="off" aria-label="Deliver to"></textarea>
+        </label>
+        <p id="guestDestLeft" class="note"></p>
+        <ul id="guestItems" class="items" aria-label="Menu"></ul>
+        <div class="totalRow"><span>Total</span><b id="guestTotal">0.00</b></div>
+        <button type="button" id="payGo" class="primary wide" disabled>Pay</button>
+        <p class="note" id="guestNote"></p>
+        <button type="button" id="guestMsg" class="small">Message the shop</button>
+        <button type="button" id="guestForget" class="danger small">Remove this menu</button>
+      </div>
+      <div id="payBox" hidden data-screen="memo_order.pay">
+        <h2>Order <span id="payCode"></span></h2>
+        <p class="payTotal"><b id="payTotal"></b></p>
+        <ul id="payLines" class="lines"></ul>
+        <p id="payGas" class="note"></p>
+        <button type="button" id="payWallet" class="primary wide">Pay with passkey wallet</button>
+        <p id="payStatus" class="status" role="status"></p>
+        <button type="button" id="payNew">Back to the menu</button>
+      </div>
+      <p id="orderErr" class="error" role="alert"></p>
+      <div id="receiptBox" hidden data-screen="memo_order.receipts">
+        <h2>Your payments on this device</h2>
+        <ul id="receiptList" class="lines"></ul>
+        <p class="note">A note for yourself: order code, amount, shop and time. What you ordered and where it goes are not kept here.</p>
+        <button type="button" id="receiptClear" class="danger small">Remove this list</button>
+      </div>
+      <div id="reviewBox" data-screen="memo_order.reviews">
+        <h2>Shop reviews</h2>
+        <p class="note">Reviews are public and live on the Solana blockchain. Type or paste a shop's wallet address to read them. Only reviews from wallets that really paid that shop are shown. (The network is the one chosen in the Wallet tab.)</p>
+        <label>Shop wallet address<input type="text" id="revShop" maxlength="48" autocomplete="off" spellcheck="false"></label>
+        <button type="button" id="revRead">Read reviews</button>
+        <p id="revSum" class="status" role="status"></p>
+        <ul id="revList" class="lines"></ul>
+        <h2>Write a review</h2>
+        <p class="note"><b>A review is public forever.</b> Anyone can read it, it shows your wallet address, and nobody (not you, not the shop) can delete or edit it. Do not write names, addresses or anything private. You can review a shop once for each payment you made to it from this passkey wallet.</p>
+        <label>Your payment to this shop<select id="revPay"></select></label>
+        <label>Stars<select id="revStars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select></label>
+        <label>Review (up to 280 bytes)<textarea id="revText" rows="3" maxlength="280"></textarea></label>
+        <button type="button" id="revSend">Publish review</button>
+        <p id="revMsg" class="status" role="status"></p>
+        <p id="revErr" class="error" role="alert"></p>
+      </div>
+    </section>
+
+    <!-- Wallet (guest and shop): a wallet made from a passkey. Balances, deposit, withdraw everything, messages, self-check -->
+    <section id="walletView" class="view" data-screen="memo_order.wallet" hidden>
+      <h2>Wallet</h2>
+      <div id="walletClosed">
+        <p class="note">A short-term wallet made from a passkey on this device. No recovery phrase: the same passkey always opens the same wallet, and the key stays in memory only while this page is open. <b>If the passkey is deleted, the money in the wallet is lost.</b> Keep only what you need for the visit and withdraw everything when you are done.</p>
+        <div class="row">
+          <button type="button" id="walletCreate" class="primary">Create a wallet with a passkey</button>
+          <button type="button" id="walletOpen">Open my wallet</button>
+        </div>
+      </div>
+      <div id="walletBox" hidden>
+        <label>Network<select id="walletNet"></select></label>
+        <p class="payTotal"><b id="walletUsdc">–</b></p>
+        <p id="walletGas" class="status"></p>
+        <div class="row">
+          <button type="button" id="walletRefresh">Refresh</button>
+          <button type="button" id="walletAta" hidden>Create USDC account</button>
+          <button type="button" id="walletLock">Close wallet</button>
+        </div>
+        <h2>Deposit</h2>
+        <p class="note">Send USDC on Solana, and a little SOL for gas (0.01 SOL is plenty), to this address. Send a small test amount first. Only send on the network shown above. Do not send any other token: this app cannot move it out again.</p>
+        <div id="walletQr" class="qr" aria-label="Wallet address QR code"></div>
+        <textarea id="walletAddr" rows="2" readonly aria-label="Wallet address"></textarea>
+        <h2>Withdraw all</h2>
+        <label>To (a Solana wallet address you control)<input type="text" id="walletTo" maxlength="48" autocomplete="off" spellcheck="false"></label>
+        <p class="note">Sends all USDC, closes the USDC account, then sends all remaining SOL, so this wallet ends at zero. If the receiving wallet has no USDC account yet, one is created from this wallet's SOL (about 0.002 SOL). This cannot be undone: check the address.</p>
+        <button type="button" id="walletOut" class="danger">Withdraw everything</button>
+        <div data-screen="memo_order.messages">
+          <h2>Messages</h2>
+          <p class="note">Private messages between a guest and a shop. Each message is encrypted so that only the two wallets can read it, and is sent as a tiny transaction: it costs a little gas, and the encrypted text stays on the blockchain forever. The other side can see your wallet address. A shop writes from an order ("Message" on the order); a guest uses "Message the shop".</p>
+          <button type="button" id="msgRead">Read messages</button>
+          <ul id="msgList" class="lines"></ul>
+          <label>To (wallet address)<input type="text" id="msgTo" maxlength="48" autocomplete="off" spellcheck="false"></label>
+          <label>Order code (optional)<input type="text" id="msgCode" maxlength="8" autocomplete="off"></label>
+          <label>Message (up to 280 bytes)<textarea id="msgText" rows="3" maxlength="280"></textarea></label>
+          <button type="button" id="msgSend" class="primary">Send message</button>
+        </div>
+      </div>
+      <p id="walletMsg" class="status" role="status"></p>
+      <p id="walletErr" class="error" role="alert"></p>
+
+      <h2>Self-check</h2>
+      <p class="note">Runs this app's own math (keys, signatures, sealing, QR codes) against published examples, on this device. Nothing is sent anywhere. Do this once on each device before using real money.</p>
+      <button type="button" id="selfTest">Run the self-check</button>
+      <pre id="selfOut" class="selfOut" aria-live="polite"></pre>
+
+      <h2>About</h2>
+      <p class="note">This app has no server. Menus travel by QR code, orders travel inside the payment transaction on Solana, and everything else stays in this browser. The passkey wallet's key is never stored: it is rebuilt from the passkey each time and kept in memory while the page is open. The app talks only to the public Solana RPC endpoints (api.mainnet-beta.solana.com, api.devnet.solana.com), and menu pictures are loaded from the https server the shop chose for them. Those servers see your IP address and what you look up. A guest's "Deliver to" is stored on the blockchain in encrypted form and cannot be deleted; shops should treat opened addresses as personal data. Payments on Mainnet are real and cannot be undone. This is not a certified point-of-sale system; check your local rules for accepting stablecoins and for taxes.</p>
+      <div class="row verRow">
+        <span>Version <b id="verNow"></b></span>
+        <button type="button" id="checkVer">Check for update</button>
+      </div>
+      <p id="verMsg" class="note"></p>
+      <button type="button" id="resetAll" class="danger">Erase everything on this device</button>
+    </section>
+
+    <!-- Shop: incoming orders, read from the chain -->
+    <section id="ordersView" class="view" data-screen="memo_order.orders" hidden>
+      <h2>Incoming orders</h2>
+      <div class="row">
+        <button type="button" id="ordersRefresh" class="primary">Refresh</button>
+        <button type="button" id="ordersOlder" hidden>Look further back</button>
+        <label class="inline check"><input type="checkbox" id="ordersAuto"> Auto refresh (every 20 s)</label>
+      </div>
+      <p id="ordersMsg" class="status" role="status"></p>
+      <p id="ordersErr" class="error" role="alert"></p>
+      <div id="orderList" class="orderList" aria-live="polite"></div>
+      <p class="note">Orders are payments that carry this shop's reference. The amount is checked against your current menu: <b>Paid</b> means the amount matches, <b>Check amount</b> means it does not (or an item is not on your menu any more). Orders are encrypted for the shop's passkey wallet, so Refresh asks for that passkey once. Opened orders (which can hold a guest's address) are shown on this screen only, unless you turn on "Keep opened orders on this device" in the Shop tab. "Look further back" reads the 25 payments before the oldest one read. "Refund" sends the paid amount back to the wallet that paid. "Message" writes to that wallet.</p>
+      <button type="button" id="ordersClear" class="danger small">Clear the list</button>
+    </section>
+
+    <!-- Shop: menu editor and the menu QR code -->
+    <section id="menuView" class="view" data-screen="memo_order.menu" hidden>
+      <h2>Menu items</h2>
+      <div class="form" id="itemForm">
+        <label>Name<input type="text" id="itemName" maxlength="40" autocomplete="off"></label>
+        <label>Price<input type="text" id="itemPrice" inputmode="decimal" maxlength="10" autocomplete="off" placeholder="4.50"></label>
+        <label>Description (optional)<input type="text" id="itemDesc" maxlength="120" autocomplete="off"></label>
+        <label>Picture (optional)<input type="text" id="itemImg" maxlength="200" autocomplete="off" spellcheck="false" placeholder="coffee.jpg  or  https://example.com/coffee.jpg"></label>
+        <p class="note">Put the picture on any web server that serves it over https (your own site, an image host, or Arweave). Then write either its full address, or, if you set a "picture folder" in the Shop tab, just the file name inside that folder (shorter, so more items fit in the QR code). Leave it empty for no picture. Guests' devices load the picture straight from that server.</p>
+        <div class="row">
+          <button type="button" id="itemSave" class="primary">Add item</button>
+          <button type="button" id="itemCancel" hidden>Cancel</button>
+        </div>
+        <p id="menuErr" class="error" role="alert"></p>
+      </div>
+      <ul id="menuList" class="items" aria-label="Menu items"></ul>
+
+      <h2>Menu QR code</h2>
+      <p class="note">Guests scan this code with their phone camera to load your menu. For use inside the shop, fill in "Deliver to" (for example "Table 12") to make one code per table. For delivery and online orders leave it empty: the guest types where to deliver. The whole menu must fit in one code (about 20 to 30 items with short descriptions; fewer with pictures).</p>
+      <label>Deliver to (optional)<input type="text" id="qrDest" maxlength="150" autocomplete="off" placeholder="e.g. Table 12. Leave empty for delivery and online orders"></label>
+      <button type="button" id="qrShow" class="primary">Show QR code</button>
+      <p id="qrMsg" class="status" role="status"></p>
+      <div id="menuQr" class="qr" aria-label="Menu QR code"></div>
+      <textarea id="qrLink" rows="2" readonly hidden aria-label="Menu link"></textarea>
+    </section>
+
+    <!-- Shop: settings -->
+    <section id="shopView" class="view" data-screen="memo_order.shop" hidden>
+      <h2>Shop</h2>
+      <label>Shop name<input type="text" id="shopName" maxlength="40" autocomplete="off"></label>
+      <label>Shop wallet (receives payments and opens orders)<input type="text" id="shopWallet" readonly spellcheck="false" placeholder="Press the button below"></label>
+      <button type="button" id="shopUseWallet" class="small">Use my passkey wallet</button>
+      <p class="note">The shop uses its passkey wallet (Wallet tab). Orders are encrypted for this wallet, so only its passkey can read them. The wallet needs a USDC account before guests can pay (Wallet tab, "Create USDC account").</p>
+      <div class="row">
+        <label>Network<select id="shopNet"></select></label>
+        <label>Token<input type="text" value="USDC" readonly aria-label="Token"></label>
+      </div>
+      <label>Picture folder (optional)<input type="text" id="shopImgBase" maxlength="120" autocomplete="off" spellcheck="false" placeholder="https://example.com/menu/"></label>
+      <p class="note">The https address of the folder where your menu pictures are. Menu items can then name just the file (for example coffee.jpg). For pictures on Arweave, use https://arweave.net/ and write each picture's ID as the file name. The server you choose can see the IP address of every guest who opens your menu.</p>
+      <label>Shop reference (public marker that finds your orders)<input type="text" id="shopRef" readonly spellcheck="false"></label>
+      <div class="row">
+        <button type="button" id="shopRefNew" class="small">New reference</button>
+        <span class="note">A new reference starts a new order list. Old menu QR codes stop reaching you.</span>
+      </div>
+      <p class="note">Every order (items and "Deliver to") is always encrypted between the guest's wallet and the shop's wallet. Payments themselves (amount, wallet addresses) are public. If the shop's passkey is deleted, its orders can no longer be read.</p>
+      <label class="inline check"><input type="checkbox" id="shopKeep"> Keep opened orders on this device</label>
+      <p class="note">Off (the usual choice): opened orders are shown on the screen only and are read from the chain again after a reload. On: they are also saved on this device, locked with a key that only the shop's passkey can make, so they come back as soon as the shop wallet is opened. They can include guests' addresses, so turn this on only on a device you control.</p>
+      <button type="button" id="shopSave" class="primary">Save</button>
+      <p id="shopMsg" class="status" role="status"></p>
+      <p id="shopErr" class="error" role="alert"></p>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs" data-screen="memo_order.tabs" hidden>
+    <button type="button" data-tab="order" data-role="guest" aria-label="Order"><span class="tabIcon" aria-hidden="true">🛒</span><span class="tabName">Order</span></button>
+    <button type="button" data-tab="orders" data-role="shop" aria-label="Incoming orders"><span class="tabIcon" aria-hidden="true">📥</span><span class="tabName">Orders</span></button>
+    <button type="button" data-tab="menu" data-role="shop" aria-label="Menu"><span class="tabIcon" aria-hidden="true">📋</span><span class="tabName">Menu</span></button>
+    <button type="button" data-tab="wallet" data-role="both" aria-label="Wallet"><span class="tabIcon" aria-hidden="true">👛</span><span class="tabName">Wallet</span></button>
+    <button type="button" data-tab="shop" data-role="shop" aria-label="Shop settings"><span class="tabIcon" aria-hidden="true">⚙️</span><span class="tabName">Shop</span></button>
+  </nav>
+
+  <script src="qr.js"></script>
+  <script src="core.js"></script>
+  <script src="wallet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

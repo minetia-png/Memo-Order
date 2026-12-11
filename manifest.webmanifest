@@ -1,0 +1,16 @@
+{
+  "name": "Memo Order (order and pay on Solana, no server)",
+  "short_name": "Memo Order",
+  "description": "A menu, order and payment pad for a small shop (in-shop, delivery or online). Guests pay in USDC on Solana from a passkey wallet in the app; the order rides in the payment memo and the shop reads it from the chain. No server, and no wallet key is ever stored.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f4fc",
+  "theme_color": "#5f3dc4",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
