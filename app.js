@@ -1,7 +1,8 @@
-// Memo Order (Issue #156): the screen. Rules live in core.js (MOC), the wallet math in wallet.js (MOW), the QR generator in qr.js (MOQR).
+// Memo Order (Issue #156; the guest side works around the camera since v11, Issue #167): the screen. Rules live in core.js (MOC), the wallet math in wallet.js (MOW), the QR generator in qr.js (MOQR).
 // One road only (v9): Solana, USDC, and the app's own passkey wallet for both the guest and the shop.
 // Network: fetch() to the public Solana RPC of the chosen network, and this page's own files (service worker, update check).
 //   Menu pictures are <img> tags pointing at the https address the shop chose (any server). Nothing else, and nothing in the background.
+// Camera: only while the guest has "Scan a QR code" open. Frames are read on this device (the browser's BarcodeDetector) and go nowhere.
 // Storage: localStorage of this browser only. The wallet key is never stored: it is rebuilt from the passkey (WebAuthn PRF) and kept
 //   in memory while the page is open. No secret key or recovery phrase is ever typed in.
 (function () {
@@ -26,6 +27,8 @@
   let solScan = null;   // { key, oldest }: the oldest payment read for this shop (memory only)
   let wallet = null;    // { key, address, checked, info: { net, lamports, usdc, hasAta, ata } | null }  (memory only)
   let editId = 0;       // menu item being edited (0 = adding)
+  let bill = {};        // shop: the order the staff are entering for a bill QR code { item id: qty } (not saved)
+  let scan = null;      // guest: the open camera { stream, timer } (null = closed)
   let tab = "";
   let busy = false;     // reading orders or refunding
   let walletBusy = false;
@@ -65,7 +68,7 @@
   }
 
   // ---- who is using the app (guest or shop), and the tabs of that side ----
-  const TABS = { guest: ["order", "wallet"], shop: ["orders", "menu", "wallet", "shop"] };
+  const TABS = { guest: ["order", "reviews", "wallet"], shop: ["orders", "menu", "wallet", "shop"] };
   function setRole(role) {
     state.role = role;
     save();
@@ -78,12 +81,14 @@
     $("roleBar").hidden = !role;
     $("tabs").hidden = !role;
     $("roleNow").textContent = role === "shop" ? "Shop mode" : "Guest mode";
-    for (const id of ["order", "wallet", "orders", "menu", "shop"]) $(id + "View").hidden = id !== tab;
+    for (const id of ["order", "reviews", "wallet", "orders", "menu", "shop"]) $(id + "View").hidden = id !== tab;
+    if (tab !== "order") stopScan();   // the camera lives on the Order tab only
     for (const b of document.querySelectorAll(".tabs button")) {
       b.hidden = !role || (b.dataset.role !== "both" && b.dataset.role !== role);
       b.classList.toggle("on", b.dataset.tab === tab);
     }
     if (tab === "order") renderGuest();
+    if (tab === "reviews") renderReviews();
     if (tab === "wallet") renderWallet();
     if (tab === "orders") renderOrders();
     if (tab === "menu") renderMenu();
@@ -103,6 +108,8 @@
 
   function renderGuest() {
     const g = state.guest;
+    $("scanBox").hidden = !!pay;
+    if (pay) stopScan();
     $("guestEmpty").hidden = !!g || !!pay;
     $("guestBox").hidden = !g || !!pay;
     $("payBox").hidden = !pay;
@@ -111,7 +118,7 @@
     $("guestShop").textContent = g.shop.name;
     $("guestBadge").textContent = "USDC · " + C.NETS[g.shop.net].short;
     $("guestBadge").className = "badge" + (C.NETS[g.shop.net].test ? " test" : "");
-    if (!$("revShop").value) { $("revShop").value = g.shop.wallet; fillRevPay(); }
+    if (!$("revShop").value) $("revShop").value = g.shop.wallet;
     if (document.activeElement !== $("guestDest")) $("guestDest").value = dest;
     renderDestLeft();
     $("guestItems").innerHTML = g.menu.map((it) => {
@@ -142,8 +149,9 @@
     $("payStatus").className = "status" + (ok ? " ok" : "");
   }
 
-  // "Pay": fixes the order (code, items, total) and shows it for one last look. Nothing is sent yet
-  function startPay() {
+  // "Pay": fixes the order (code, items, total) and shows it for one last look. Nothing is sent yet.
+  // fromBill = the cart came filled in from the shop's bill QR code (the guest did not pick the items)
+  function startPay(fromBill) {
     const g = state.guest;
     $("orderErr").textContent = "";
     if (!g) return;
@@ -155,7 +163,7 @@
     // The sealed memo is the plain text plus 60 bytes, written in base64 (4 characters for every 3 bytes)
     if (4 + Math.ceil(((60 + C.byteLen(plain)) * 4) / 3) > C.MEMO_MAX) { $("orderErr").textContent = "The order is too long for one payment. Shorten \"Deliver to\" or split the order in two."; return; }
     pay = { code, cents: C.linesTotal(lines), lines, plain, ref: C.newReference(rand), found: false };
-    setPayStatus("Check the order, then press \"Pay with passkey wallet\".", false);
+    setPayStatus((fromBill === true ? "The shop prepared this bill. " : "") + "Check the order, then press \"Pay with passkey wallet\".", false);
     renderGuest();
   }
 
@@ -196,6 +204,74 @@
       walletBusy = false;
       $("payWallet").disabled = false;
     }
+  }
+
+  // ---- guest: the camera (Issue #167). One button reads whatever the shop shows: a menu, a bill, or a reviews code ----
+  // Reading is done by the browser's own BarcodeDetector, on this device. Browsers without it (iPhone Safari, Firefox) are told to use
+  // the phone's camera app instead: every code is a link to this page, so that works everywhere.
+  const NO_SCAN = "This browser cannot read QR codes inside the app. Use your phone's camera app instead: point it at the code and it opens this page. Or paste the link below.";
+  function scanSay(text) { $("scanMsg").textContent = text; }
+  function stopTracks(stream) {
+    for (const t of stream && typeof stream.getTracks === "function" ? stream.getTracks() : []) { try { t.stop(); } catch (e) { /* already stopped */ } }
+  }
+  function stopScan() {
+    if (!scan) return;
+    clearTimeout(scan.timer);
+    stopTracks(scan.stream);
+    try { $("scanVideo").pause(); $("scanVideo").srcObject = null; } catch (e) { /* nothing to release */ }
+    scan = null;
+    $("scanCam").hidden = true;
+    $("scanGo").hidden = false;
+  }
+  async function startScan() {
+    $("orderErr").textContent = "";
+    if (scan || pay) return;   // already open, or an order is waiting to be paid (finish it or go back to the menu first)
+    const md = navigator.mediaDevices;
+    if (typeof window.BarcodeDetector !== "function" || !md || typeof md.getUserMedia !== "function") { scanSay(NO_SCAN); return; }
+    const mine = { stream: null, timer: 0 };
+    scan = mine;
+    scanSay("Opening the camera…");
+    try {
+      let formats = null;
+      try { formats = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { formats = null; }
+      if (Array.isArray(formats) && formats.indexOf("qr_code") < 0) throw new Error("no-qr");
+      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      const stream = await md.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      if (scan !== mine) { stopTracks(stream); return; }   // closed while the permission prompt was open
+      mine.stream = stream;
+      const video = $("scanVideo");
+      video.srcObject = stream;
+      $("scanCam").hidden = false;
+      $("scanGo").hidden = true;
+      await video.play();
+      if (scan !== mine) return;
+      scanSay("Point the camera at the shop's QR code.");
+      const tick = async () => {
+        if (scan !== mine) return;
+        let text = "";
+        try { const found = await detector.detect(video); text = (found && found[0] && found[0].rawValue) || ""; } catch (e) { text = ""; }
+        if (scan !== mine) return;
+        if (text && openScanned(text)) return;   // a code of this app: the camera is closed and the code is opened
+        mine.timer = setTimeout(tick, 250);
+      };
+      tick();
+    } catch (e) {
+      if (scan !== mine) return;   // the guest closed the camera meanwhile
+      stopScan();
+      scanSay(e && e.message === "no-qr" ? NO_SCAN
+        : e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "The camera was not allowed. Allow it in the browser's settings, or use your phone's camera app: the code opens this page."
+        : "Could not open the camera (" + ((e && e.message) || String(e)) + "). You can use your phone's camera app instead: the code opens this page.");
+    }
+  }
+  // Opens what was scanned, pasted, or came in the page's address. false = not a code of this app
+  function openScanned(text) {
+    const s = C.readScan(text);
+    if (!s) { scanSay("That is not a Memo Order code. Scan the code the shop shows."); return false; }
+    stopScan();
+    scanSay("");
+    if (s.kind === "menu") loadMenu(s.hash);
+    else openReviews(s.wallet, s.net);
+    return true;
   }
 
   // ---- guest: notes of the payments made on this device (order code, amount, shop, time; no items and no delivery text) ----
@@ -372,6 +448,16 @@
       '<li class="note">No items yet. Add the first one above.</li>';
     $("itemSave").textContent = editId ? "Save item" : "Add item";
     $("itemCancel").hidden = !editId;
+    // The bill the staff are entering (Issue #167): the same items with an amount each
+    $("billItems").innerHTML = state.menu.map((it) => {
+      const n = bill[it.id] || 0;
+      return '<li class="item"><div class="info"><div class="name">' + C.esc(it.name) + '</div><div class="price">' + C.fmtPrice(it.price) + ' USDC</div></div>' +
+        '<div class="qty"><button type="button" data-dec="' + it.id + '" aria-label="Remove one ' + C.esc(it.name) + '"' + (n ? "" : " disabled") + ">−</button><b>" + n +
+        '</b><button type="button" data-inc="' + it.id + '" aria-label="Add one ' + C.esc(it.name) + '">＋</button></div></li>';
+    }).join("");
+    const lines = C.cartLines(bill, state.menu);
+    $("billTotal").textContent = C.fmtPrice(C.linesTotal(lines)) + " USDC";
+    $("billShow").disabled = !lines.length;
   }
   function clearItemForm() {
     editId = 0;
@@ -408,8 +494,25 @@
     return Array.from(new Uint8Array(await new Response(stream).arrayBuffer()));
   }
 
-  async function showMenuQr() {
+  // The link is drawn as a QR code under the buttons of the Menu tab (one place for the menu, bill and reviews codes)
+  function drawQr(link, level, text) {
+    $("menuQr").innerHTML = QR.svg(QR.encode(link, level));
+    $("qrLink").value = link;
+    $("qrLink").hidden = false;
+    $("qrMsg").textContent = text + (location.protocol === "file:" ? " This page is opened from a file, so the code only works on this device." : "");
+    if (typeof $("menuQr").scrollIntoView === "function") $("menuQr").scrollIntoView({ block: "nearest" });
+  }
+  function showReviewQr() {
     hideMenuQr();
+    if (!C.shopReady(state.shop)) { $("qrMsg").textContent = "Set up the shop first (Shop tab): name and passkey wallet."; return; }
+    drawQr(C.reviewLink(location.href, state.shop.wallet, state.shop.net), "M", "Reviews code for " + state.shop.name + ".");
+  }
+
+  // withBill = true: the bill code (the menu code with the staff's order filled in)
+  async function showMenuQr(withBill) {
+    const lines = withBill === true ? C.cartLines(bill, state.menu) : [];
+    hideMenuQr();
+    if (withBill === true && !lines.length) { $("qrMsg").textContent = "Set the amount of at least one item first."; return; }
     if (!C.shopReady(state.shop)) { $("qrMsg").textContent = "Set up the shop first (Shop tab): name and passkey wallet."; return; }
     if (C.byteLen($("qrDest").value.trim()) > C.DEST_MAX) { $("qrMsg").textContent = "\"Deliver to\" is too long (" + C.DEST_MAX + " bytes at most)."; return; }
     if (!state.menu.length) { $("qrMsg").textContent = "Add at least one item first."; return; }
@@ -422,25 +525,30 @@
         if (z.length < raw.length) { payload = C.b64uEnc(z); zipped = true; }
       } catch (e) { /* keep the plain payload */ }
     }
-    const link = C.shopLink(location.href, payload, zipped, $("qrDest").value);
+    const link = C.shopLink(location.href, payload, zipped, $("qrDest").value, lines);
     const size = C.byteLen(link);
     if (size > C.LINK_MAX) {
       $("qrMsg").textContent = "The menu is too large for one QR code (" + size + " of " + C.LINK_MAX + " bytes). Shorten descriptions, or remove items or pictures.";
       return;
     }
-    $("menuQr").innerHTML = QR.svg(QR.encode(link, "L"));
-    $("qrLink").value = link;
-    $("qrLink").hidden = false;
     const t = C.destText($("qrDest").value);
-    $("qrMsg").textContent = (t ? "Code that delivers to \"" + t + "\". " : "Code without a delivery place (the guest types it). ") + size + " bytes." +
-      (location.protocol === "file:" ? " This page is opened from a file, so the code only works on this device." : "");
+    drawQr(link, "L", (lines.length ? "Bill for " + C.fmtPrice(C.linesTotal(lines)) + " USDC. " : "") +
+      (t ? "Code that delivers to \"" + t + "\". " : "Code without a delivery place (the guest types it). ") + size + " bytes.");
   }
 
-  // Loads the menu from the link the guest opened (#m=… or #z=…), and switches to the guest side
-  async function importFromHash() {
-    const h = C.parseHash(location.hash);
-    if (!h) return;
+  // The page was opened (or its address changed) with a code's link in it: a menu, a bill or a reviews link. false = no such link
+  function importFromHash() {
+    if (!C.readScan(location.hash)) return false;
+    const hash = location.hash;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* keep the hash */ }
+    return openScanned(hash);
+  }
+
+  // Loads the menu from a menu link (#m=… or #z=…) that was scanned or opened, and switches to the guest side.
+  // A bill link (&c=…) also fills the cart and goes straight to the last look before paying.
+  async function loadMenu(hash) {
+    const h = C.parseHash(hash);
+    if (!h) return;
     state.role = "guest";
     let got = null;
     try {
@@ -464,9 +572,30 @@
     cart = {};
     pay = null;
     $("revShop").value = got.shop.wallet;
+    $("revList").innerHTML = "";
+    $("revSum").textContent = "";
     $("orderErr").textContent = "";
     save();
     show("order");
+    // A bill: the shop's staff entered the order. Every item must be on the menu the same code carries, or nothing is filled in
+    const ids = Object.keys(h.cart).map((k) => parseInt(k, 10));
+    if (!ids.length) return;
+    if (ids.some((id) => !got.menu.some((it) => it.id === id))) { $("orderErr").textContent = "This bill names an item that is not on its menu. Ask the shop for a new code."; return; }
+    for (const id of ids) cart[id] = h.cart[id];
+    startPay(true);
+  }
+
+  // Opens the Reviews tab for a shop (from a reviews code, or a bare wallet address) and reads its reviews.
+  // net = the network the code names ("" = keep the one chosen in the Wallet tab)
+  function openReviews(address, net) {
+    state.role = "guest";
+    if (C.NETS[net] && state.walletNet !== net) { state.walletNet = net; if (wallet) wallet.info = null; }
+    save();
+    $("revShop").value = address;
+    $("revList").innerHTML = "";
+    $("revSum").textContent = "";
+    show("reviews");
+    revRun("Reading reviews…", readReviews);
   }
 
   // ---- shop: settings ----
@@ -727,6 +856,15 @@
     $("revPay").innerHTML = mine.map((r) => '<option value="' + C.esc(r.tx) + '">' + C.esc(r.code) + " · " + C.fmtPrice(r.cents) + " USDC · " + C.esc(C.fmtTime(r.time)) + "</option>").join("") ||
       '<option value="">No payment to this shop from this device</option>';
   }
+  // The Reviews tab: which shop it is about (the one whose code was scanned), and the guest's own payments to it
+  function renderReviews() {
+    const shop = $("revShop").value.trim();
+    const g = state.guest;
+    $("revWho").textContent = !shop ? "No shop yet. Scan a shop's QR code: its menu, a bill, or its reviews code."
+      : (g && g.shop.wallet === shop ? g.shop.name + " · " : "Shop ") + shop.slice(0, 4) + "…" + shop.slice(-4) + " · " + C.NETS[state.walletNet].short;
+    $("revRead").disabled = !shop;
+    fillRevPay();
+  }
   async function revRun(text, fn) {
     if (revBusy) return;
     revBusy = true;
@@ -872,7 +1010,7 @@
     dest = $("guestDest").value;   // kept in memory only; cleaned and cut to size when the order is made
     renderDestLeft();
   });
-  $("payGo").addEventListener("click", startPay);
+  $("payGo").addEventListener("click", () => startPay(false));
   $("payWallet").addEventListener("click", payWithWallet);
   $("payNew").addEventListener("click", () => {
     if (walletBusy) return;
@@ -900,7 +1038,11 @@
     save();
     renderReceipts();
   });
-  $("revShop").addEventListener("input", fillRevPay);
+  $("scanGo").addEventListener("click", startScan);
+  $("scanStop").addEventListener("click", () => { stopScan(); scanSay(""); });
+  $("scanOpen").addEventListener("click", () => { if (openScanned($("scanText").value)) $("scanText").value = ""; });
+  $("revScan").addEventListener("click", () => { show("order"); startScan(); });
+  $("revShop").addEventListener("input", renderReviews);
   $("revRead").addEventListener("click", () => revRun("Reading reviews…", readReviews));
   $("revSend").addEventListener("click", () => revRun("Checking your payment…", writeReview));
 
@@ -956,7 +1098,19 @@
     }
     renderMenu();
   });
-  $("qrShow").addEventListener("click", showMenuQr);
+  $("qrShow").addEventListener("click", () => showMenuQr(false));
+  $("billShow").addEventListener("click", () => showMenuQr(true));
+  $("revQrShow").addEventListener("click", showReviewQr);
+  $("billItems").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const id = parseInt(b.dataset.inc || b.dataset.dec, 10);
+    if (!state.menu.some((x) => x.id === id)) return;
+    bill[id] = Math.max(0, Math.min(C.QTY_MAX, (bill[id] || 0) + (b.dataset.inc ? 1 : -1)));
+    hideMenuQr();   // a code on the screen would show the bill as it was
+    renderMenu();
+  });
+  $("billClear").addEventListener("click", () => { bill = {}; hideMenuQr(); renderMenu(); });
 
   $("shopSave").addEventListener("click", saveShop);
   $("shopUseWallet").addEventListener("click", async () => {
@@ -1004,7 +1158,7 @@
     if (!C.NETS[net] || !okMainnet(net)) { $("walletNet").value = state.walletNet; return; }
     state.walletNet = net;
     save();
-    fillRevPay();
+    renderReviews();
     if (wallet) wallet.info = null;
     walletRun("Reading the chain…", async () => { await loadWalletInfo(); return ""; });
   });
@@ -1035,9 +1189,10 @@
     location.reload();
   });
   window.addEventListener("hashchange", importFromHash);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") stopScan(); });   // no camera in the background
 
-  // ---- start: nothing is sent until the user presses a button that says so ----
+  // ---- start: nothing is sent until the user presses a button that says so. One exception since v11: opening or scanning a shop's
+  // reviews code reads that shop's reviews from the chain right away (that is what the code is for) ----
   registerSw();
-  if (C.parseHash(location.hash)) importFromHash();
-  else show(state.role ? TABS[state.role][0] : "");
+  if (!importFromHash()) show(state.role ? TABS[state.role][0] : "");
 })();

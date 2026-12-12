@@ -23,18 +23,32 @@
     <section id="roleView" class="view" data-screen="memo_order.role" hidden>
       <h1 class="appName"><img src="icon.svg" alt="" width="28" height="28"> Memo Order <small>order and pay on Solana, no server</small></h1>
       <p>How will you use this app?</p>
-      <button type="button" id="roleGuest" class="primary wide big">I am a guest<small>See a menu, order and pay</small></button>
+      <button type="button" id="roleGuest" class="primary wide big">I am a guest<small>Scan a shop's code, pay, and read or write reviews</small></button>
       <button type="button" id="roleShop" class="wide big">I run a shop<small>Make a menu and receive orders</small></button>
       <p class="note">You can switch at any time. Guests usually do not need this screen: scanning a shop's QR code opens the menu directly.</p>
     </section>
 
     <p id="roleBar" class="roleBar" hidden><span id="roleNow"></span> <button type="button" id="roleSwitch" class="small">Switch</button></p>
 
-    <!-- Guest: pick items from the shop's menu and pay -->
+    <!-- Guest: scan the shop's code (menu, bill or reviews), pick items and pay -->
     <section id="orderView" class="view" data-screen="memo_order.order" hidden>
+      <!-- One camera button for everything a guest reads from a shop: the menu, a bill to pay, the reviews (Issue #167) -->
+      <div id="scanBox" data-screen="memo_order.scan">
+        <button type="button" id="scanGo" class="primary wide big">📷 Scan a QR code<small>The shop's menu, a bill to pay, or its reviews</small></button>
+        <div id="scanCam" class="scanCam" hidden>
+          <video id="scanVideo" playsinline muted aria-label="Camera"></video>
+          <button type="button" id="scanStop" class="wide">Close the camera</button>
+        </div>
+        <p id="scanMsg" class="status" role="status"></p>
+        <details class="fold">
+          <summary>No camera here?</summary>
+          <label>Paste the shop's link or wallet address<input type="text" id="scanText" maxlength="4000" autocomplete="off" spellcheck="false"></label>
+          <button type="button" id="scanOpen" class="small">Open</button>
+        </details>
+      </div>
       <div id="guestEmpty">
         <p><b>No menu on this device yet.</b></p>
-        <p class="note">Scan the shop's QR code with your phone camera. It opens this page with the menu loaded.</p>
+        <p class="note">Press "Scan a QR code" and point the camera at the code the shop shows. Your phone's own camera app works too: the code opens this page.</p>
       </div>
       <div id="guestBox" hidden>
         <div class="shopHead">
@@ -68,22 +82,31 @@
         <p class="note">A note for yourself: order code, amount, shop and time. What you ordered and where it goes are not kept here.</p>
         <button type="button" id="receiptClear" class="danger small">Remove this list</button>
       </div>
-      <div id="reviewBox" data-screen="memo_order.reviews">
-        <h2>Shop reviews</h2>
-        <p class="note">Reviews are public and live on the Solana blockchain. Type or paste a shop's wallet address to read them. Only reviews from wallets that really paid that shop are shown. (The network is the one chosen in the Wallet tab.)</p>
-        <label>Shop wallet address<input type="text" id="revShop" maxlength="48" autocomplete="off" spellcheck="false"></label>
+    </section>
+
+    <!-- Guest: read a shop's reviews and write one. The shop comes from the code that was scanned (menu, bill or reviews code) -->
+    <section id="reviewsView" class="view" data-screen="memo_order.reviews" hidden>
+      <h2>Shop reviews</h2>
+      <p id="revWho" class="status"></p>
+      <div class="row">
+        <button type="button" id="revScan" class="primary">📷 Scan a shop's code</button>
         <button type="button" id="revRead">Read reviews</button>
-        <p id="revSum" class="status" role="status"></p>
-        <ul id="revList" class="lines"></ul>
-        <h2>Write a review</h2>
-        <p class="note"><b>A review is public forever.</b> Anyone can read it, it shows your wallet address, and nobody (not you, not the shop) can delete or edit it. Do not write names, addresses or anything private. You can review a shop once for each payment you made to it from this passkey wallet.</p>
-        <label>Your payment to this shop<select id="revPay"></select></label>
-        <label>Stars<select id="revStars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select></label>
-        <label>Review (up to 280 bytes)<textarea id="revText" rows="3" maxlength="280"></textarea></label>
-        <button type="button" id="revSend">Publish review</button>
-        <p id="revMsg" class="status" role="status"></p>
-        <p id="revErr" class="error" role="alert"></p>
       </div>
+      <p class="note">Reviews are public and live on the Solana blockchain. Only reviews from wallets that really paid that shop are shown. (The network is the one chosen in the Wallet tab; a scanned code sets it.)</p>
+      <details class="fold">
+        <summary>No camera here?</summary>
+        <label>Shop wallet address<input type="text" id="revShop" maxlength="48" autocomplete="off" spellcheck="false"></label>
+      </details>
+      <p id="revSum" class="status" role="status"></p>
+      <ul id="revList" class="lines"></ul>
+      <h2>Write a review</h2>
+      <p class="note"><b>A review is public forever.</b> Anyone can read it, it shows your wallet address, and nobody (not you, not the shop) can delete or edit it. Do not write names, addresses or anything private. You can review a shop once for each payment you made to it from this passkey wallet.</p>
+      <label>Your payment to this shop<select id="revPay"></select></label>
+      <label>Stars<select id="revStars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select></label>
+      <label>Review (up to 280 bytes)<textarea id="revText" rows="3" maxlength="280"></textarea></label>
+      <button type="button" id="revSend">Publish review</button>
+      <p id="revMsg" class="status" role="status"></p>
+      <p id="revErr" class="error" role="alert"></p>
     </section>
 
     <!-- Wallet (guest and shop): a wallet made from a passkey. Balances, deposit, withdraw everything, messages, self-check -->
@@ -133,7 +156,7 @@
       <pre id="selfOut" class="selfOut" aria-live="polite"></pre>
 
       <h2>About</h2>
-      <p class="note">This app has no server. Menus travel by QR code, orders travel inside the payment transaction on Solana, and everything else stays in this browser. The passkey wallet's key is never stored: it is rebuilt from the passkey each time and kept in memory while the page is open. The app talks only to the public Solana RPC endpoints (api.mainnet-beta.solana.com, api.devnet.solana.com), and menu pictures are loaded from the https server the shop chose for them. Those servers see your IP address and what you look up. A guest's "Deliver to" is stored on the blockchain in encrypted form and cannot be deleted; shops should treat opened addresses as personal data. Payments on Mainnet are real and cannot be undone. This is not a certified point-of-sale system; check your local rules for accepting stablecoins and for taxes.</p>
+      <p class="note">This app has no server. Menus and bills travel by QR code (the camera is used only while "Scan a QR code" is open, and its picture never leaves this device), orders travel inside the payment transaction on Solana, and everything else stays in this browser. The passkey wallet's key is never stored: it is rebuilt from the passkey each time and kept in memory while the page is open. The app talks only to the public Solana RPC endpoints (api.mainnet-beta.solana.com, api.devnet.solana.com), and menu pictures are loaded from the https server the shop chose for them. Those servers see your IP address and what you look up. A guest's "Deliver to" is stored on the blockchain in encrypted form and cannot be deleted; shops should treat opened addresses as personal data. Payments on Mainnet are real and cannot be undone. This is not a certified point-of-sale system; check your local rules for accepting stablecoins and for taxes.</p>
       <div class="row verRow">
         <span>Version <b id="verNow"></b></span>
         <button type="button" id="checkVer">Check for update</button>
@@ -175,12 +198,27 @@
       <ul id="menuList" class="items" aria-label="Menu items"></ul>
 
       <h2>Menu QR code</h2>
-      <p class="note">Guests scan this code with their phone camera to load your menu. For use inside the shop, fill in "Deliver to" (for example "Table 12") to make one code per table. For delivery and online orders leave it empty: the guest types where to deliver. The whole menu must fit in one code (about 20 to 30 items with short descriptions; fewer with pictures).</p>
+      <p class="note">Guests scan this code (with "Scan a QR code" in this app, or with their phone camera) to load your menu. For use inside the shop, fill in "Deliver to" (for example "Table 12") to make one code per table. For delivery and online orders leave it empty: the guest types where to deliver. The whole menu must fit in one code (about 20 to 30 items with short descriptions; fewer with pictures).</p>
       <label>Deliver to (optional)<input type="text" id="qrDest" maxlength="150" autocomplete="off" placeholder="e.g. Table 12. Leave empty for delivery and online orders"></label>
-      <button type="button" id="qrShow" class="primary">Show QR code</button>
+      <button type="button" id="qrShow" class="primary">Show menu QR code</button>
+
+      <div data-screen="memo_order.bill">
+        <h2>Bill QR code</h2>
+        <p class="note">For when the staff take the order: set the amounts here and show the code. The guest scans it, sees the order and the total, and only has to confirm the payment. "Deliver to" above is used for the bill too. A bill is the menu code with the order filled in, so the guest can still change it before paying; the Orders tab shows what was really paid.</p>
+        <ul id="billItems" class="items" aria-label="Bill items"></ul>
+        <div class="totalRow"><span>Total</span><b id="billTotal">0.00</b></div>
+        <div class="row">
+          <button type="button" id="billShow" class="primary" disabled>Show bill QR code</button>
+          <button type="button" id="billClear" class="small">Clear the bill</button>
+        </div>
+      </div>
+
+      <h2>Reviews QR code</h2>
+      <p class="note">Guests scan this code to read your shop's reviews. It holds only your shop's wallet address and the network.</p>
+      <button type="button" id="revQrShow">Show reviews QR code</button>
       <p id="qrMsg" class="status" role="status"></p>
       <div id="menuQr" class="qr" aria-label="Menu QR code"></div>
-      <textarea id="qrLink" rows="2" readonly hidden aria-label="Menu link"></textarea>
+      <textarea id="qrLink" rows="2" readonly hidden aria-label="Link in the QR code"></textarea>
     </section>
 
     <!-- Shop: settings -->
@@ -212,6 +250,7 @@
 
   <nav class="tabs" id="tabs" data-screen="memo_order.tabs" hidden>
     <button type="button" data-tab="order" data-role="guest" aria-label="Order"><span class="tabIcon" aria-hidden="true">🛒</span><span class="tabName">Order</span></button>
+    <button type="button" data-tab="reviews" data-role="guest" aria-label="Shop reviews"><span class="tabIcon" aria-hidden="true">⭐</span><span class="tabName">Reviews</span></button>
     <button type="button" data-tab="orders" data-role="shop" aria-label="Incoming orders"><span class="tabIcon" aria-hidden="true">📥</span><span class="tabName">Orders</span></button>
     <button type="button" data-tab="menu" data-role="shop" aria-label="Menu"><span class="tabIcon" aria-hidden="true">📋</span><span class="tabName">Menu</span></button>
     <button type="button" data-tab="wallet" data-role="both" aria-label="Wallet"><span class="tabIcon" aria-hidden="true">👛</span><span class="tabName">Wallet</span></button>

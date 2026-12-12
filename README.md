@@ -41,13 +41,19 @@ When the app opens, it asks one question: **are you a guest, or do you run a sho
 2. Types in the shop name and presses "Use my passkey wallet" (**Shop** tab).
 3. Adds the menu: name, price, a short description, and a picture if it wants (**Menu** tab).
 4. Shows the **menu QR code**. It can print one per table ("Table 12"), or one general code for delivery and online orders.
+5. If the staff take the order themselves (at a counter, for example): sets the amounts under **Bill QR code** (Menu tab) and shows that code to the guest instead.
 
 **The guest (each visit):**
 
-1. Scans the shop's QR code with the phone camera. The app opens with the menu already loaded.
+The guest side has only a few things: **Scan a QR code**, **Deposit**, **Withdraw everything**, **messages**, and **reviews** (read and write). Everything a guest gets from a shop comes through the camera.
+
+1. Presses **Scan a QR code** (Order tab) and points the camera at the shop's code. The phone's own camera app works too: the code opens the app. One button reads all three kinds of code:
+   - a **menu code**: the menu opens, and the guest picks items;
+   - a **bill code**: the staff already entered the order, so the guest sees the order and the total and only has to confirm;
+   - a **reviews code**: the shop's reviews open.
 2. Makes a wallet with a passkey and puts some USDC in it, plus a few cents' worth of SOL for gas (**Wallet** tab, "Deposit").
-3. Picks items. For delivery or online orders, types where to deliver.
-4. Presses **Pay**, checks the order, presses **Pay with passkey wallet**, and confirms with fingerprint or face.
+3. With a menu code: picks items and presses **Pay**. For delivery or online orders, types where to deliver. (With a bill code this step is skipped.)
+4. Checks the order, presses **Pay with passkey wallet**, and confirms with fingerprint or face.
 
 **Back at the shop:**
 
@@ -55,6 +61,21 @@ When the app opens, it asks one question: **are you a guest, or do you run a sho
 2. The app reads the blockchain, finds the payments sent to this shop, unlocks the notes, and shows: what was ordered, where to deliver it, and whether the amount paid matches the menu price.
 
 **When you are done:** press **Withdraw everything** in the Wallet tab to send all your money to another wallet or an exchange. This app is meant for short-term use, not for storing money.
+
+## Three kinds of QR code, and why they are links
+
+Every code the shop shows is a **link to this app** with a little data after the `#` sign. Nothing after `#` is sent to any server.
+
+| Code | What is inside | What the guest does |
+| --- | --- | --- |
+| **Menu code** | The whole menu, the shop's wallet address, and (if set) "Deliver to" | Picks items, then pays |
+| **Bill code** | The same as the menu code, plus the order the staff entered | Checks the order, then pays |
+| **Reviews code** | Only the shop's wallet address and the network | Reads the reviews |
+
+- **Why a link, and not just data?** Because a link also works with the phone's ordinary camera app, on every phone. Scanning inside the app needs a browser feature (`BarcodeDetector`) that Android Chrome has and iPhone Safari does not have yet. On an iPhone, use the camera app; the result is the same.
+- **Why is the menu inside the code, and not on a website?** Then the shop needs no server at all, and the menu cannot be swapped by someone else later. The price is the size limit (about 20 to 30 items).
+- **Why does a bill carry the whole menu?** So that one kind of link does everything, and the payment is sent in exactly the same way as a self-order. The guest can still press "Back to the menu" and change the order before paying; the shop's Orders tab always shows what was really ordered and paid.
+- **The camera** is on only while "Scan a QR code" is open. Its picture is read on your device and is never saved or sent.
 
 ## What other people can and cannot see
 
@@ -78,9 +99,11 @@ A QR code is too small to hold photos, so the QR code carries only the **web add
 
 - **Self-check** (Wallet tab): one button that tests the app's own math on your device: keys, signatures, locking and QR codes. Run it once on every device before real money. Nothing is sent anywhere.
 - **Look further back** (Orders tab): one press of Refresh reads the latest 25 payments; this reads the 25 before those.
+- **Bill QR code** (Menu tab): the staff enter the order, the guest scans and confirms. Good for a counter or a food stand.
+- **Reviews QR code** (Menu tab): a small code that opens the shop's reviews.
 - **Refund** (Orders tab): sends the paid amount back from the shop's wallet to the wallet that paid.
 - **"I checked the amount"**: when the amount does not match the menu, the shop can tick this after looking into it.
-- **Your payments on this device** (Order tab): a short note for the guest: order code, amount, shop and time. Not what was ordered, and not the address.
+- **Your payments on this device** (Order tab): a short note for the guest: order code, amount, shop and time. Not what was ordered, and not the address. Reviews are written from this list (Reviews tab).
 - **Keep opened orders** (Shop tab, off by default): saves the opened orders on the shop's device inside a locked box that only the shop's passkey can open.
 
 ## Messages and reviews
@@ -94,7 +117,7 @@ A QR code is too small to hold photos, so the QR code carries only the **web add
 
 **Reviews** are public: one to five stars and a short text about a shop.
 
-- Paste a shop's wallet address under **Shop reviews** (Order tab) and press **Read reviews**. No wallet is needed to read.
+- Scan the shop's **reviews code** (or its menu code) and open the **Reviews** tab. The reviews code opens them right away. No wallet is needed to read. Without a camera, the shop's wallet address can be pasted instead.
 - Only reviews from wallets that **really paid that shop** are shown. One review counts per payment.
 - **A review is public forever.** It shows your wallet address. Nobody can delete or edit it: not you, not the shop, not us. Never write names, addresses or anything private.
 - The app cannot judge whether a review is fair or true. It only checks that the writer paid.
@@ -188,6 +211,8 @@ Good apps reuse rules that others already agreed on (called **standards**), so d
 | `mo2;` | A locked text as written on the blockchain (an order or a message) |
 | `mor1;` | A public review: stars, text, and which payment it belongs to |
 | `#m=` `#z=` `&d=` | The menu link in the shop's QR code (plain or compressed) and the "deliver to" text |
+| `&c=` | Added to a menu link to make a bill: the order the staff entered, as item numbers and amounts (`1*2,3*1`) |
+| `#r=` `&n=` | The reviews link: the shop's wallet address and the network |
 
 - **How the lock is made.** Both sides mix their own secret key with the other side's public key and get the same shared secret (a "Diffie-Hellman" exchange on the wallet's own curve). That is a well-known idea, but our exact recipe is our own. It has not been reviewed by outside experts.
 - **The shop's review address.** We make it from the shop's wallet address, so anyone can work it out.

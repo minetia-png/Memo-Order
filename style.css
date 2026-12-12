@@ -86,6 +86,11 @@ main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .order.settled .state { opacity: .8; }
 .order .row { margin-top: 4px; }
 
+/* Guest: the camera that reads a shop's QR code, and the folded "no camera" fallback (v11) */
+.scanCam video { display: block; width: 100%; max-height: 60vh; border-radius: 12px; background: #000; object-fit: cover; }
+.fold { margin: 8px 0; font-size: 14px; color: var(--muted); }
+.fold summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; }
+
 /* Incoming orders. Left edge: green = paid, orange = check amount, grey = unreadable */
 .orderList { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .order { border: 1px solid var(--line); border-left: 6px solid var(--ok); border-radius: 12px; padding: 8px 10px; background: var(--panel); box-shadow: var(--shadow); }

@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
 
-  const APP_VERSION = "memo_order-v10";   // keep the same string in sw.js VERSION
+  const APP_VERSION = "memo_order-v11";   // keep the same string in sw.js VERSION
   const SAVE_KEY = "memo_order.v1";
 
   // Networks: Solana only. rpc = the official public endpoint. test = test tokens, no real money.
@@ -218,12 +218,16 @@
 
   // Link the guest opens (the shop shows it as a QR code): <page>#m=<payload>&d=<deliver to>. z= means the payload is deflate-compressed.
   // d is filled in for use inside the shop (a table) and left out for delivery and online orders (the guest types it).
-  function shopLink(base, payloadB64, zipped, dest) {
+  // A bill (v11, Issue #167) is the same link with the order already filled in: &c=<id>*<qty>,<id>*<qty>. The shop's staff enter the
+  // order and show the code; the guest scans it and only has to confirm the payment. lines = [{ id, qty }] (empty for a plain menu link).
+  function shopLink(base, payloadB64, zipped, dest, lines) {
     const d = destText(dest);
-    return String(base).split("#")[0] + "#" + (zipped ? "z=" : "m=") + payloadB64 + (d ? "&d=" + b64uEnc(utf8(d)) : "");
+    const c = (Array.isArray(lines) ? lines : []).filter((l) => l && l.id >= 1 && l.id <= 999 && l.qty >= 1 && l.qty <= QTY_MAX).map((l) => Math.floor(l.id) + "*" + Math.floor(l.qty)).join(",");
+    return String(base).split("#")[0] + "#" + (zipped ? "z=" : "m=") + payloadB64 + (d ? "&d=" + b64uEnc(utf8(d)) : "") + (c ? "&c=" + c : "");
   }
+  // cart = { item id: quantity } from &c= (empty for a plain menu link, and when &c= is not well formed)
   function parseHash(hash) {
-    const out = { payload: "", zipped: false, dest: "" };
+    const out = { payload: "", zipped: false, dest: "", cart: {} };
     for (const part of String(hash || "").replace(/^#/, "").split("&")) {
       const i = part.indexOf("=");
       if (i < 1) continue;
@@ -231,8 +235,48 @@
       const v = part.slice(i + 1);
       if ((k === "m" || k === "z") && /^[A-Za-z0-9_-]+$/.test(v)) { out.payload = v; out.zipped = k === "z"; }
       if (k === "d" && v.length <= 400) { const b = b64uDec(v); out.dest = b ? destText(fromUtf8(b)) : ""; }
+      if (k === "c" && v.length <= 400 && /^\d{1,3}\*\d{1,2}(,\d{1,3}\*\d{1,2})*$/.test(v)) {
+        out.cart = {};
+        for (const x of v.split(",")) {
+          const id = parseInt(x.split("*")[0], 10);
+          const qty = parseInt(x.split("*")[1], 10);
+          if (id >= 1 && qty >= 1) out.cart[id] = Math.min(QTY_MAX, (out.cart[id] || 0) + qty);
+        }
+      }
     }
     return out.payload ? out : null;
+  }
+
+  // Link to a shop's reviews (v11): <page>#r=<shop wallet address>&n=<network>. The shop shows it as a QR code.
+  function reviewLink(base, wallet, net) {
+    return String(base).split("#")[0] + "#r=" + wallet + (NETS[net] ? "&n=" + net : "");
+  }
+  function parseReviewHash(hash) {
+    const out = { wallet: "", net: "" };
+    for (const part of String(hash || "").replace(/^#/, "").split("&")) {
+      const i = part.indexOf("=");
+      if (i < 1) continue;
+      const k = part.slice(0, i);
+      const v = part.slice(i + 1);
+      if (k === "r" && isAddress(v)) out.wallet = v;
+      if (k === "n" && Object.prototype.hasOwnProperty.call(NETS, v)) out.net = v;
+    }
+    return out.wallet ? out : null;
+  }
+  // What a scanned (or pasted, or opened) text is. { kind: "menu", hash } for a menu or bill link, { kind: "reviews", wallet, net } for a
+  // reviews link or a bare wallet address (net "" = not stated), null for anything else. Only the part after # is read: the app never
+  // opens the address a code points to.
+  function readScan(text) {
+    const t = String(text == null ? "" : text).trim();
+    if (!t || t.length > 4000) return null;
+    const i = t.indexOf("#");
+    if (i >= 0) {
+      const hash = t.slice(i);
+      if (parseHash(hash)) return { kind: "menu", hash };
+      const r = parseReviewHash(hash);
+      return r ? { kind: "reviews", wallet: r.wallet, net: r.net } : null;
+    }
+    return isAddress(t) ? { kind: "reviews", wallet: t, net: "" } : null;
   }
 
   // ---- cart ----
@@ -441,7 +485,7 @@
     APP_VERSION, SAVE_KEY, NETS, TOKEN, TOKENS, MENU_MAX, QTY_MAX, PRICE_MAX, DEST_MAX, NOTE_MAX, MEMO_MAX, LINK_MAX, ORDERS_KEEP,
     esc, clean, utf8, fromUtf8, byteLen, b58enc, b58dec, isAddress, isTxId, b64uEnc, b64uDec, newReference, newOrderCode,
     parsePrice, fmtPrice, amountStr, mintOf, destText, noteText, httpsUrl, imgBase, imgRef, imgUrl, normItem, normMenu, nextItemId, normShop, shopReady,
-    packShop, unpackShop, shopLink, parseHash, cartLines, linesTotal, encodeMemo, decodeMemo, isSealed,
+    packShop, unpackShop, shopLink, parseHash, reviewLink, parseReviewHash, readScan, cartLines, linesTotal, encodeMemo, decodeMemo, isSealed,
     encodeMsg, decodeMsg, encodeReview, decodeReview, parseNote,
     rpcBody, sigsBody, txBody, parseSigs, parseTx, makeOrder, mergeOrders, normOrder, normReceipt,
     normState, shortVersion, parseSwVersion, fmtTime
