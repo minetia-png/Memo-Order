@@ -19,16 +19,8 @@
 </head>
 <body>
   <main id="main">
-    <!-- First screen: who are you? The app then shows only that side's screens -->
-    <section id="roleView" class="view" data-screen="memo_order.role" hidden>
-      <h1 class="appName"><img src="icon.svg" alt="" width="28" height="28"> Memo Order <small>order and pay on Solana, no server</small></h1>
-      <p>How will you use this app?</p>
-      <button type="button" id="roleGuest" class="primary wide big">I am a guest<small>Scan a shop's code, pay, and read or write reviews</small></button>
-      <button type="button" id="roleShop" class="wide big">I run a shop<small>Make a menu and receive orders</small></button>
-      <p class="note">You can switch at any time. Guests usually do not need this screen: scanning a shop's QR code opens the menu directly.</p>
-    </section>
-
-    <p id="roleBar" class="roleBar" hidden><span id="roleNow"></span> <button type="button" id="roleSwitch" class="small">Switch</button></p>
+    <!-- The app opens on the guest side (Issue #171). Shops switch with "I run a shop" at the bottom of the Wallet tab; this bar shows only in shop mode -->
+    <p id="roleBar" class="roleBar" hidden><span id="roleNow">Shop mode</span> <button type="button" id="roleSwitch" class="small">Back to guest mode</button></p>
 
     <!-- Guest: scan the shop's code (menu, bill or reviews), pick items and pay -->
     <section id="orderView" class="view" data-screen="memo_order.order" hidden>
@@ -47,15 +39,14 @@
         </details>
       </div>
       <div id="guestEmpty">
-        <p><b>No menu on this device yet.</b></p>
-        <p class="note">Press "Scan a QR code" and point the camera at the code the shop shows. Your phone's own camera app works too: the code opens this page.</p>
+        <p class="note">Scan the code the shop shows. Your phone's camera app works too.</p>
       </div>
       <div id="guestBox" hidden>
         <div class="shopHead">
           <h2 id="guestShop"></h2>
           <span id="guestBadge" class="badge"></span>
         </div>
-        <label>Deliver to (your table or seat in the shop; for delivery or online orders, the name and address the shop needs)
+        <label>Deliver to (table or seat; for delivery, name and address)
           <textarea id="guestDest" rows="2" maxlength="300" autocomplete="off" aria-label="Deliver to"></textarea>
         </label>
         <p id="guestDestLeft" class="note"></p>
@@ -63,8 +54,11 @@
         <div class="totalRow"><span>Total</span><b id="guestTotal">0.00</b></div>
         <button type="button" id="payGo" class="primary wide" disabled>Pay</button>
         <p class="note" id="guestNote"></p>
-        <button type="button" id="guestMsg" class="small">Message the shop</button>
-        <button type="button" id="guestForget" class="danger small">Remove this menu</button>
+        <details class="fold">
+          <summary>More</summary>
+          <button type="button" id="guestMsg" class="small">Message the shop</button>
+          <button type="button" id="guestForget" class="danger small">Remove this menu</button>
+        </details>
       </div>
       <div id="payBox" hidden data-screen="memo_order.pay">
         <h2>Order <span id="payCode"></span></h2>
@@ -76,12 +70,12 @@
         <button type="button" id="payNew">Back to the menu</button>
       </div>
       <p id="orderErr" class="error" role="alert"></p>
-      <div id="receiptBox" hidden data-screen="memo_order.receipts">
-        <h2>Your payments on this device</h2>
+      <details id="receiptBox" class="fold" hidden data-screen="memo_order.receipts">
+        <summary>Your payments on this device</summary>
         <ul id="receiptList" class="lines"></ul>
-        <p class="note">A note for yourself: order code, amount, shop and time. What you ordered and where it goes are not kept here.</p>
+        <p class="note">Order code, amount, shop and time only. What you ordered and where it goes are not kept here.</p>
         <button type="button" id="receiptClear" class="danger small">Remove this list</button>
-      </div>
+      </details>
     </section>
 
     <!-- Guest: read a shop's reviews and write one. The shop comes from the code that was scanned (menu, bill or reviews code) -->
@@ -92,19 +86,21 @@
         <button type="button" id="revScan" class="primary">📷 Scan a shop's code</button>
         <button type="button" id="revRead">Read reviews</button>
       </div>
-      <p class="note">Reviews are public and live on the Solana blockchain. Only reviews from wallets that really paid that shop are shown. (The network is the one chosen in the Wallet tab; a scanned code sets it.)</p>
+      <p class="note">Only reviews from wallets that really paid the shop are shown.</p>
       <details class="fold">
         <summary>No camera here?</summary>
         <label>Shop wallet address<input type="text" id="revShop" maxlength="48" autocomplete="off" spellcheck="false"></label>
       </details>
       <p id="revSum" class="status" role="status"></p>
       <ul id="revList" class="lines"></ul>
-      <h2>Write a review</h2>
-      <p class="note"><b>A review is public forever.</b> Anyone can read it, it shows your wallet address, and nobody (not you, not the shop) can delete or edit it. Do not write names, addresses or anything private. You can review a shop once for each payment you made to it from this passkey wallet.</p>
-      <label>Your payment to this shop<select id="revPay"></select></label>
-      <label>Stars<select id="revStars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select></label>
-      <label>Review (up to 280 bytes)<textarea id="revText" rows="3" maxlength="280"></textarea></label>
-      <button type="button" id="revSend">Publish review</button>
+      <details class="fold">
+        <summary>Write a review</summary>
+        <p class="note"><b>A review is public forever.</b> Anyone can read it, it shows your wallet address, and nobody (not you, not the shop) can delete or edit it. Do not write names, addresses or anything private. You can review a shop once for each payment you made to it from this passkey wallet.</p>
+        <label>Your payment to this shop<select id="revPay"></select></label>
+        <label>Stars<select id="revStars"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select></label>
+        <label>Review (up to 280 bytes)<textarea id="revText" rows="3" maxlength="280"></textarea></label>
+        <button type="button" id="revSend" class="primary">Publish review</button>
+      </details>
       <p id="revMsg" class="status" role="status"></p>
       <p id="revErr" class="error" role="alert"></p>
     </section>
@@ -136,8 +132,8 @@
         <label>To (a Solana wallet address you control)<input type="text" id="walletTo" maxlength="48" autocomplete="off" spellcheck="false"></label>
         <p class="note">Sends all USDC, closes the USDC account, then sends all remaining SOL, so this wallet ends at zero. If the receiving wallet has no USDC account yet, one is created from this wallet's SOL (about 0.002 SOL). This cannot be undone: check the address.</p>
         <button type="button" id="walletOut" class="danger">Withdraw everything</button>
-        <div data-screen="memo_order.messages">
-          <h2>Messages</h2>
+        <details id="msgFold" class="fold" data-screen="memo_order.messages">
+          <summary>Messages</summary>
           <p class="note">Private messages between a guest and a shop. Each message is encrypted so that only the two wallets can read it, and is sent as a tiny transaction: it costs a little gas, and the encrypted text stays on the blockchain forever. The other side can see your wallet address. A shop writes from an order ("Message" on the order); a guest uses "Message the shop".</p>
           <button type="button" id="msgRead">Read messages</button>
           <ul id="msgList" class="lines"></ul>
@@ -145,11 +141,13 @@
           <label>Order code (optional)<input type="text" id="msgCode" maxlength="8" autocomplete="off"></label>
           <label>Message (up to 280 bytes)<textarea id="msgText" rows="3" maxlength="280"></textarea></label>
           <button type="button" id="msgSend" class="primary">Send message</button>
-        </div>
+        </details>
       </div>
       <p id="walletMsg" class="status" role="status"></p>
       <p id="walletErr" class="error" role="alert"></p>
 
+      <details class="fold">
+      <summary>Self-check, about and version</summary>
       <h2>Self-check</h2>
       <p class="note">Runs this app's own math (keys, signatures, sealing, QR codes) against published examples, on this device. Nothing is sent anywhere. Do this once on each device before using real money.</p>
       <button type="button" id="selfTest">Run the self-check</button>
@@ -163,6 +161,8 @@
       </div>
       <p id="verMsg" class="note"></p>
       <button type="button" id="resetAll" class="danger">Erase everything on this device</button>
+      </details>
+      <button type="button" id="shopMode" class="small">I run a shop (shop mode)</button>
     </section>
 
     <!-- Shop: incoming orders, read from the chain -->
@@ -248,7 +248,7 @@
     </section>
   </main>
 
-  <nav class="tabs" id="tabs" data-screen="memo_order.tabs" hidden>
+  <nav class="tabs" id="tabs" data-screen="memo_order.tabs">
     <button type="button" data-tab="order" data-role="guest" aria-label="Order"><span class="tabIcon" aria-hidden="true">🛒</span><span class="tabName">Order</span></button>
     <button type="button" data-tab="reviews" data-role="guest" aria-label="Shop reviews"><span class="tabIcon" aria-hidden="true">⭐</span><span class="tabName">Reviews</span></button>
     <button type="button" data-tab="orders" data-role="shop" aria-label="Incoming orders"><span class="tabIcon" aria-hidden="true">📥</span><span class="tabName">Orders</span></button>

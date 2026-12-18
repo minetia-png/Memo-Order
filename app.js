@@ -68,23 +68,23 @@
   }
 
   // ---- who is using the app (guest or shop), and the tabs of that side ----
+  // The guest side is the default (Issue #171): no first screen asks. Only "shop" saved in state.role shows the shop side
   const TABS = { guest: ["order", "reviews", "wallet"], shop: ["orders", "menu", "wallet", "shop"] };
+  function side() { return state.role === "shop" ? "shop" : "guest"; }
   function setRole(role) {
     state.role = role;
     save();
-    show(role ? TABS[role][0] : "");
+    show(TABS[side()][0]);
   }
   function show(name) {
-    const role = state.role;
-    tab = role && TABS[role].indexOf(name) >= 0 ? name : (role ? TABS[role][0] : "");
-    $("roleView").hidden = !!role;
-    $("roleBar").hidden = !role;
-    $("tabs").hidden = !role;
-    $("roleNow").textContent = role === "shop" ? "Shop mode" : "Guest mode";
+    const role = side();
+    tab = TABS[role].indexOf(name) >= 0 ? name : TABS[role][0];
+    $("roleBar").hidden = role !== "shop";
+    $("shopMode").hidden = role === "shop";
     for (const id of ["order", "reviews", "wallet", "orders", "menu", "shop"]) $(id + "View").hidden = id !== tab;
     if (tab !== "order") stopScan();   // the camera lives on the Order tab only
     for (const b of document.querySelectorAll(".tabs button")) {
-      b.hidden = !role || (b.dataset.role !== "both" && b.dataset.role !== role);
+      b.hidden = b.dataset.role !== "both" && b.dataset.role !== role;
       b.classList.toggle("on", b.dataset.tab === tab);
     }
     if (tab === "order") renderGuest();
@@ -842,6 +842,7 @@
   // Opens the Wallet tab with the message form filled in
   function startMessage(to, code) {
     show("wallet");
+    $("msgFold").open = true;
     $("msgTo").value = to || "";
     $("msgCode").value = code || "";
     $("walletMsg").textContent = wallet ? "" : "Open your wallet first, then write the message below.";
@@ -993,9 +994,8 @@
   }
 
   // ---- events ----
-  $("roleGuest").addEventListener("click", () => setRole("guest"));
-  $("roleShop").addEventListener("click", () => setRole("shop"));
-  $("roleSwitch").addEventListener("click", () => setRole(state.role === "shop" ? "guest" : "shop"));
+  $("shopMode").addEventListener("click", () => setRole("shop"));
+  $("roleSwitch").addEventListener("click", () => setRole("guest"));
   for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => show(b.dataset.tab));
 
   $("guestItems").addEventListener("click", (e) => {
@@ -1194,5 +1194,5 @@
   // ---- start: nothing is sent until the user presses a button that says so. One exception since v11: opening or scanning a shop's
   // reviews code reads that shop's reviews from the chain right away (that is what the code is for) ----
   registerSw();
-  if (!importFromHash()) show(state.role ? TABS[state.role][0] : "");
+  if (!importFromHash()) show(TABS[side()][0]);
 })();

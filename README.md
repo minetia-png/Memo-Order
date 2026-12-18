@@ -33,7 +33,7 @@ That is why there is no server: the blockchain is the mailman.
 
 ## How it works, step by step
 
-When the app opens, it asks one question: **are you a guest, or do you run a shop?** It then shows only the screens for that side. (Scanning a shop's QR code skips the question and opens the guest side.)
+The app always opens on the **guest side**: guests see only what they need. A shop presses **I run a shop (shop mode)** at the bottom of the **Wallet** tab once; the app then opens on the shop side, and the small bar at the top has **Back to guest mode**. (Scanning a shop's QR code always opens the guest side.) Longer parts of the guest screens (messages, writing a review, the self-check) are folded: tap their title to open them.
 
 **The shop (once):**
 
