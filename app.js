@@ -975,6 +975,11 @@
       const latest = C.parseSwVersion(await res.text());
       if (!latest) throw new Error("version not found");
       if (latest === C.APP_VERSION) { msg.textContent = "Up to date (" + C.shortVersion(latest) + ")."; return; }
+      // Right after a release the site can still return the previous files: never "update" to an older version (#196)
+      if (C.isOlder(latest, C.APP_VERSION)) {
+        msg.textContent = "You are running " + C.shortVersion(C.APP_VERSION) + ". The site returned the older " + C.shortVersion(latest) + ", so nothing was updated. Please check again in about 10 minutes.";
+        return;
+      }
       msg.textContent = C.shortVersion(latest) + " is available. Updating…";
       await Promise.all(PAGE_FILES.map((u) => fetch(u, { cache: "reload", credentials: "omit" }).catch(() => null)));
       const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration().catch(() => null) : null;

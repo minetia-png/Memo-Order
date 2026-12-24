@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
 
-  const APP_VERSION = "memo_order-v11";   // keep the same string in sw.js VERSION
+  const APP_VERSION = "memo_order-v13";   // keep the same string in sw.js VERSION
   const SAVE_KEY = "memo_order.v1";
 
   // Networks: Solana only. rpc = the official public endpoint. test = test tokens, no real money.
@@ -474,6 +474,12 @@
     const m = /const VERSION = "(memo_order-v\d+)"/.exec(String(text || ""));
     return m ? m[1] : "";
   }
+  // Is version a older than b? Compares the number after "-v" (false when either has none).
+  // Right after a release the site can still return the previous files (#196).
+  function isOlder(a, b) {
+    const n = (v) => { const m = /-v(\d+)$/.exec(String(v || "")); return m ? +m[1] : NaN; };
+    return n(a) < n(b);
+  }
   function fmtTime(sec) {
     if (!sec) return "";
     const d = new Date(sec * 1000);
@@ -488,7 +494,7 @@
     packShop, unpackShop, shopLink, parseHash, reviewLink, parseReviewHash, readScan, cartLines, linesTotal, encodeMemo, decodeMemo, isSealed,
     encodeMsg, decodeMsg, encodeReview, decodeReview, parseNote,
     rpcBody, sigsBody, txBody, parseSigs, parseTx, makeOrder, mergeOrders, normOrder, normReceipt,
-    normState, shortVersion, parseSwVersion, fmtTime
+    normState, shortVersion, parseSwVersion, isOlder, fmtTime
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MOC = api;
