@@ -8,7 +8,7 @@
 (function (root) {
   "use strict";
 
-  const APP_VERSION = "memo_order-v13";   // keep the same string in sw.js VERSION
+  const APP_VERSION = "memo_order-v14";   // keep the same string in sw.js VERSION
   const SAVE_KEY = "memo_order.v1";
 
   // Networks: Solana only. rpc = the official public endpoint. test = test tokens, no real money.

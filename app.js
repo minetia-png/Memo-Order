@@ -22,9 +22,11 @@
   let cart = {};        // guest's cart { item id: qty } (not saved)
   let dest = state.guest ? state.guest.dest : "";   // "Deliver to" as the guest sees it (what is typed here is not saved)
   let pay = null;       // order being paid { code, cents, lines, plain, ref, found }
+  let paySent = null;   // the order whose payment was sent but not seen confirmed (its .sent = { sig, net, last }, its .shop = who is paid). Memory only
+  const refundSent = {};   // shop: the same for refunds { order's payment id: { sig, net, last } }. Memory only
   let orders = [];      // shop: opened orders (memory only, unless the shop keeps them in the encrypted box)
   let msgs = [];        // opened messages (memory only)
-  let solScan = null;   // { key, oldest }: the oldest payment read for this shop (memory only)
+  let solScan = null;   // { key, oldest, seen }: the oldest payment read for this shop, and every payment id seen (memory only)
   let wallet = null;    // { key, address, checked, info: { net, lamports, usdc, hasAta, ata } | null }  (memory only)
   let editId = 0;       // menu item being edited (0 = adding)
   let bill = {};        // shop: the order the staff are entering for a bill QR code { item id: qty } (not saved)
@@ -61,9 +63,10 @@
   // ---- JSON-RPC to the network's public endpoint ----
   async function rpc(net, body) {
     const res = await fetch(C.NETS[net].rpc, { method: "POST", headers: { "Content-Type": "application/json" }, body, credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    // refused = the endpoint answered "no", so nothing it was asked to send went out. Any other failure (no answer, a server error) proves nothing
+    if (!res.ok) throw Object.assign(new Error("HTTP " + res.status), { refused: res.status >= 400 && res.status < 500 });
     const j = await res.json();
-    if (j && j.error) throw new Error(String(j.error.message || "RPC error").slice(0, 120));
+    if (j && j.error) throw Object.assign(new Error(String(j.error.message || "RPC error").slice(0, 120)), { refused: true });
     return j ? j.result : null;
   }
 
@@ -149,12 +152,20 @@
     $("payStatus").className = "status" + (ok ? " ok" : "");
   }
 
+  const UNSURE_PAY = "The payment for this order was sent but is not confirmed yet. Wait a minute, then press \"Pay with passkey wallet\" again: it first checks the payment already sent, and pays again only if that one can no longer go through.";
   // "Pay": fixes the order (code, items, total) and shows it for one last look. Nothing is sent yet.
   // fromBill = the cart came filled in from the shop's bill QR code (the guest did not pick the items)
   function startPay(fromBill) {
     const g = state.guest;
     $("orderErr").textContent = "";
     if (!g) return;
+    // A payment to this shop may still be on its way: settle that one before a new order is made (never pay twice by going back and forth)
+    if (paySent && !paySent.found && paySent.shop.wallet === g.shop.wallet && paySent.shop.net === g.shop.net) {
+      pay = paySent;
+      setPayStatus(UNSURE_PAY, false);
+      renderGuest();
+      return;
+    }
     const lines = C.cartLines(cart, g.menu);
     if (!lines.length) return;
     if (C.byteLen($("guestDest").value.trim()) > C.DEST_MAX) { $("orderErr").textContent = "\"Deliver to\" is too long. Please shorten it."; return; }
@@ -162,7 +173,7 @@
     const plain = C.encodeMemo({ dest: C.destText(dest), code, lines });
     // The sealed memo is the plain text plus 60 bytes, written in base64 (4 characters for every 3 bytes)
     if (4 + Math.ceil(((60 + C.byteLen(plain)) * 4) / 3) > C.MEMO_MAX) { $("orderErr").textContent = "The order is too long for one payment. Shorten \"Deliver to\" or split the order in two."; return; }
-    pay = { code, cents: C.linesTotal(lines), lines, plain, ref: C.newReference(rand), found: false };
+    pay = { code, cents: C.linesTotal(lines), lines, plain, ref: C.newReference(rand), found: false, shop: g.shop, sent: null };
     setPayStatus((fromBill === true ? "The shop prepared this bill. " : "") + "Check the order, then press \"Pay with passkey wallet\".", false);
     renderGuest();
   }
@@ -173,7 +184,24 @@
     const mine = pay;
     walletBusy = true;
     $("payWallet").disabled = true;
+    const paid = (sig) => {
+      if (paySent === mine) paySent = null;
+      if (wallet) wallet.info = null;
+      mine.found = true;
+      addReceipt(mine, mine.shop, sig);   // the payment happened, even if this screen was left meanwhile
+      if (pay === mine) {
+        cart = {};
+        setPayStatus("✅ Paid. Show this screen to the staff.", true);
+        $("payWallet").hidden = true;
+      }
+    };
     try {
+      if (mine.sent) {   // pressed again after a payment nobody saw confirmed: look for that one first
+        setPayStatus("Checking the payment already sent…", false);
+        if (await settle(mine.sent)) { paid(mine.sent.sig); return; }
+        mine.sent = null;
+        if (paySent === mine) paySent = null;
+      }
       const net = g.shop.net;
       const mint = C.mintOf(g.shop);
       if (!subtle) throw new Error("This browser cannot encrypt the order. Update the browser or use another device.");
@@ -189,15 +217,13 @@
       const memo = await W.sealOrder(subtle, rand, wallet.key, C.b58dec(g.shop.wallet), mine.plain);
       if (C.byteLen(memo) > C.MEMO_MAX) throw new Error("The order is too long for one payment.");
       const sig = await sendTx(net, [W.ixMemo(memo), W.ixTransferChecked(myAta, mint, shopAta, wallet.address, BigInt(mine.cents) * 10000n, C.TOKENS[C.TOKEN].decimals, [g.shop.ref, mine.ref])]);
-      wallet.info = null;
-      mine.found = true;
-      addReceipt(mine, g.shop, sig);   // the payment happened, even if this screen was left meanwhile
-      if (pay === mine) {
-        cart = {};
-        setPayStatus("✅ Paid. Show this screen to the staff.", true);
-        $("payWallet").hidden = true;
-      }
+      paid(sig);
     } catch (e) {
+      if (e && e.unsure) { mine.sent = e.unsure; paySent = mine; }
+      if (mine.sent) {   // never call it "not sent" while it may still go through
+        if (pay === mine) setPayStatus(UNSURE_PAY, false);
+        return;
+      }
       const text = e && e.message === "bad key" ? "This shop's address cannot receive sealed orders. Ask the shop for a new menu QR code." : errText(e);
       if (pay === mine) setPayStatus("Payment not sent: " + text + " Check your USDC and gas in the Wallet tab.", false);
     } finally {
@@ -324,21 +350,27 @@
   // so a flood of unrelated payments cannot push real orders out of reach.
   async function readOrders(shop, older) {
     const key = shop.net + ":" + shop.ref;
-    if (!solScan || solScan.key !== key) solScan = { key, oldest: "" };
-    const before = older && solScan.oldest ? solScan.oldest : "";
+    if (!solScan || solScan.key !== key) solScan = { key, oldest: "", seen: new Set() };
+    const at = solScan;   // "Clear the list" or closing the wallet may replace it while we read
+    const before = older && at.oldest ? at.oldest : "";
     const sigs = C.parseSigs(await rpc(shop.net, C.sigsBody(shop.ref, 25, before)));
+    // More than 25 new payments since the last read: this page does not reach what was read before, so "Look further back" goes on from here
+    const gap = !before && !sigs.some((s) => at.seen.has(s.sig));
     const known = new Set(orders.map((o) => o.sig));
     const fresh = [];
     for (const s of sigs) {
       if (s.failed || known.has(s.sig)) continue;
       await sleep(300);   // stay well under the public endpoint's rate limit
       const tx = C.parseTx(await rpc(shop.net, C.txBody(s.sig)), shop.wallet, C.mintOf(shop));
+      if (solScan !== at || !wallet) return null;
       if (!tx || tx.failed || tx.received <= 0) continue;   // not a payment of this token to this shop
       const plain = C.isSealed(tx.memo) ? await W.openOrder(subtle, wallet.key, tx.memo) : null;
       fresh.push(C.makeOrder(s.sig, tx, plain, shop, state.menu));
     }
     // Move the lower edge only after every transaction of this page was read (an error above leaves it where it was)
-    if (sigs.length && (before || !solScan.oldest)) solScan.oldest = sigs[sigs.length - 1].sig;
+    if (solScan !== at) return null;   // the list was cleared meanwhile: drop what was read
+    if (sigs.length && (before || !at.oldest || gap)) at.oldest = sigs[sigs.length - 1].sig;
+    for (const s of sigs) at.seen.add(s.sig);
     return fresh;
   }
 
@@ -356,7 +388,7 @@
       await loadKeptOrders();   // orders kept on this device (if the shop turned that on) come back first
       $("ordersMsg").textContent = "Reading the chain…";
       const fresh = await readOrders(shop, older === true);
-      if (shop.ref !== state.shop.ref || shop.net !== state.shop.net) return;   // the shop was changed while we were reading
+      if (!fresh || shop.ref !== state.shop.ref || shop.net !== state.shop.net) { $("ordersMsg").textContent = ""; return; }   // the list was cleared or the shop was changed while we were reading
       orders = C.mergeOrders(orders, fresh);
       await keepOrders();
       $("ordersMsg").textContent = (fresh.length ? fresh.length + " new. " : "No new orders. ") + "Checked at " + C.fmtTime(Date.now() / 1000) + ". Older payments need \"Look further back\".";
@@ -417,24 +449,37 @@
     if (!o || !o.from || !(o.paid > 0) || state.refunded.indexOf(sig) >= 0 || busy || walletBusy) return;
     if (!isShopWallet()) { $("ordersErr").textContent = "Open the shop's wallet first (press Refresh)."; return; }
     if (!okMainnet(shop.net)) return;
-    if (!window.confirm("Send " + C.fmtPrice(o.paid) + " USDC back to\n" + o.from + "\non " + C.NETS[shop.net].label + (o.code ? " for order " + o.code : "") + "? This cannot be undone.")) return;
+    if (!refundSent[sig] && !window.confirm("Send " + C.fmtPrice(o.paid) + " USDC back to\n" + o.from + "\non " + C.NETS[shop.net].label + (o.code ? " for order " + o.code : "") + "? This cannot be undone.")) return;
     busy = true;
     $("ordersErr").textContent = "";
-    $("ordersMsg").textContent = "Sending the refund…";
+    $("ordersMsg").textContent = refundSent[sig] ? "Checking the refund already sent…" : "Sending the refund…";
     renderOrders();
+    const done = () => {
+      delete refundSent[sig];
+      state.refunded = [sig].concat(state.refunded.filter((x) => x !== sig)).slice(0, C.ORDERS_KEEP);
+      save();
+      if (wallet) wallet.info = null;
+      $("ordersMsg").textContent = "Refund sent.";
+    };
     try {
+      if (refundSent[sig]) {   // pressed again after a refund nobody saw confirmed: this press only looks for that one
+        if (await settle(refundSent[sig])) { done(); return; }
+        delete refundSent[sig];
+        $("ordersMsg").textContent = "The earlier refund did not go through. Press the refund button again to send it.";
+        return;
+      }
       const mint = C.mintOf(shop);
       const mine = await W.ataOf(subtle, wallet.address, mint);
       const theirs = await W.ataOf(subtle, o.from, mint);
       await sendTx(shop.net, [W.ixCreateAta(wallet.address, theirs, o.from, mint),
         W.ixTransferChecked(mine, mint, theirs, wallet.address, BigInt(o.paid) * 10000n, C.TOKENS[C.TOKEN].decimals, []), W.ixMemo("Refund" + (o.code ? " " + o.code : ""))]);
-      state.refunded = [sig].concat(state.refunded.filter((x) => x !== sig)).slice(0, C.ORDERS_KEEP);
-      save();
-      wallet.info = null;
-      $("ordersMsg").textContent = "Refund sent.";
+      done();
     } catch (e) {
+      if (e && e.unsure) refundSent[sig] = e.unsure;
       $("ordersMsg").textContent = "";
-      $("ordersErr").textContent = "Refund not sent: " + errText(e);
+      $("ordersErr").textContent = refundSent[sig]
+        ? "The refund was sent but is not confirmed yet. Wait a minute, then press the refund button again: it checks the refund already sent and does not send a second one."
+        : "Refund not sent: " + errText(e);
     } finally {
       busy = false;
       renderOrders();
@@ -717,7 +762,13 @@
   async function sendTx(net, ixs, units) {
     const bh = await rpc(net, C.rpcBody("getLatestBlockhash", [{ commitment: "confirmed" }]));
     const b64 = await W.buildTx(subtle, wallet.key, W.ixBudget(units || W.UNITS_PAY).concat(ixs), bh.value.blockhash);
-    const sig = await rpc(net, C.rpcBody("sendTransaction", [b64, { encoding: "base64", preflightCommitment: "confirmed" }]));
+    // The transaction's id is its first signature (bytes 1-64), so it is known before anything is sent, even if the answer is lost
+    const sig = C.b58enc(Array.from(atob(b64), (c) => c.charCodeAt(0)).slice(1, 65));
+    try {
+      await rpc(net, C.rpcBody("sendTransaction", [b64, { encoding: "base64", preflightCommitment: "confirmed" }]));
+    } catch (e) {
+      if (e && e.refused) throw e;   // not sent. Without an answer it may have gone out: look for it below
+    }
     for (let i = 0; i < 30; i++) {
       await sleep(1500);
       const st = await rpc(net, C.rpcBody("getSignatureStatuses", [[sig]])).catch(() => null);
@@ -725,7 +776,23 @@
       if (s && s.err) throw new Error("The transaction failed on the chain.");
       if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return sig;
     }
-    throw new Error("Sent, but not confirmed yet. Wait a minute and press Refresh before trying again.");
+    throw unsureError({ sig, net, last: Number(bh.value.lastValidBlockHeight) || 0 });
+  }
+  // A transaction that was sent but not seen confirmed. e.unsure lets the caller look it up later instead of sending the money twice
+  function unsureError(unsure) {
+    return Object.assign(new Error("Sent, but not confirmed yet. Wait a minute and press Refresh before trying again."), { unsure });
+  }
+  // Looks up such a transaction: true = it is on the chain, false = it failed or can no longer get in (safe to send a new one).
+  // Still open: throws unsureError again. The height is read before the status, with a margin for endpoints that lag behind each other.
+  async function settle(u) {
+    const height = Number(await rpc(u.net, C.rpcBody("getBlockHeight", [{ commitment: "confirmed" }]))) || 0;
+    const st = await rpc(u.net, C.rpcBody("getSignatureStatuses", [[u.sig], { searchTransactionHistory: true }]));
+    if (!st || !Array.isArray(st.value)) throw unsureError(u);
+    const s = st.value[0];
+    if (s && s.err) return false;
+    if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return true;
+    if (!s && u.last && height > u.last + 60) return false;
+    throw unsureError(u);
   }
 
   // Runs one wallet action: one at a time, with a progress line and an error line
@@ -893,6 +960,8 @@
       const paid = C.parseTx(await rpc(net, C.txBody(r.pay)).catch(() => null), shop, mint);
       if (paid && !paid.failed && paid.received > 0 && paid.from === n.source) list.push({ stars: r.stars, text: r.text, by: n.source, time: n.time });
     }
+    // Another shop was scanned (or the network changed) while we were reading: read that one instead of showing these under its name
+    if (state.walletNet !== net || $("revShop").value.trim() !== shop) return $("revShop").value.trim() ? readReviews() : "";
     $("revList").innerHTML = list.map((r) => "<li><b>" + "★".repeat(r.stars) + "☆".repeat(5 - r.stars) + "</b> " + C.esc(r.text) + '<br><span class="note">' + C.esc(C.fmtTime(r.time)) + " · " + short(r.by) + "</span></li>").join("");
     $("revSum").textContent = list.length ? (list.reduce((s, r) => s + r.stars, 0) / list.length).toFixed(1) + " of 5 stars, from " + list.length + " review(s) by paying guests (the latest 25 are read)." : "No reviews from paying guests yet.";
     return "";
@@ -913,7 +982,7 @@
     $("revMsg").textContent = "Publishing…";
     await sendTx(net, [W.ixSolTransfer(wallet.address, await W.reviewRef(subtle, shop), 0), W.ixMemo(C.encodeReview({ stars: parseInt($("revStars").value, 10), text, pay: payId }))]);
     $("revText").value = "";
-    wallet.info = null;
+    if (wallet) wallet.info = null;   // it may have been closed while we waited
     return "Review published. Press \"Read reviews\" to see it.";
   }
 

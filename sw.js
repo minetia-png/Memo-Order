@@ -3,7 +3,7 @@
 // It never touches requests to other addresses (the Solana RPC) and does nothing in the background.
 // When FILES or any file changes, raise VERSION (and APP_VERSION in core.js to the same string).
 "use strict";
-const VERSION = "memo_order-v13";   // same string as APP_VERSION in core.js
+const VERSION = "memo_order-v14";   // same string as APP_VERSION in core.js
 const FILES = ["./", "index.html", "qr.js", "core.js", "wallet.js", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-maskable.svg"];
 
 self.addEventListener("install", (e) => {
